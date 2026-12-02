@@ -17,7 +17,13 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+TW_TZ = timezone(timedelta(hours=8))
+
+
+def now_tw_str():
+    return datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -99,13 +105,17 @@ def ensure_mis_cookie(timeout=5):
     now = time.time()
     if now - _mis_cookie_ts < 600 and len(_mis_cj) > 0:
         return
-    req = urllib.request.Request(
-        "https://mis.twse.com.tw/stock/index.jsp",
-        headers={**HEADERS, "Referer": "https://mis.twse.com.tw/stock/index.jsp"},
-    )
-    with _mis_opener.open(req, timeout=timeout) as resp:
-        resp.read(256)
-    _mis_cookie_ts = time.time()
+    try:
+        req = urllib.request.Request(
+            "https://mis.twse.com.tw/stock/",
+            headers={**HEADERS, "Referer": "https://mis.twse.com.tw/stock/"},
+        )
+        with _mis_opener.open(req, timeout=timeout) as resp:
+            resp.read(256)
+        _mis_cookie_ts = time.time()
+    except Exception:
+        # Don't fail hard if landing page changes; API calls may still succeed directly
+        pass
 
 
 def fetch_mis_endpoint(endpoint, ex_ch_list, timeout=6):
@@ -124,7 +134,7 @@ def fetch_mis_endpoint(endpoint, ex_ch_list, timeout=6):
             url = f"https://mis.twse.com.tw/stock/api/{endpoint}?{qs}"
             req = urllib.request.Request(
                 url,
-                headers={**HEADERS, "Referer": "https://mis.twse.com.tw/stock/odd.jsp"},
+                headers={**HEADERS, "Referer": "https://mis.twse.com.tw/stock/"},
             )
             with _mis_opener.open(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -203,7 +213,7 @@ def load_after_hours_data():
 
         stocks = {}
         data_date = ""
-        today_str = datetime.now().strftime("%Y%m%d")
+        today_str = datetime.now(TW_TZ).strftime("%Y%m%d")
 
         # 1. TWSE MI_INDEX + TWT53U
         try:
@@ -339,7 +349,7 @@ def query_stocks(codes, force_mode="auto"):
             clean_codes.append(c)
 
     if not clean_codes:
-        return {"mode": "none", "timestamp": datetime.now().strftime("%H:%M:%S"), "items": []}
+        return {"mode": "none", "timestamp": now_tw_str(), "items": []}
 
     mis_error = None
     if force_mode in ("auto", "intraday"):
@@ -396,7 +406,7 @@ def query_stocks(codes, force_mode="auto"):
                 return {
                     "mode": "intraday",
                     "mode_label": "盤中即時 (TWSE/TPEx MIS)",
-                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "timestamp": now_tw_str(),
                     "items": items,
                 }
         except Exception as e:
@@ -406,7 +416,7 @@ def query_stocks(codes, force_mode="auto"):
                     "mode": "error",
                     "mode_label": "盤中即時連線失敗",
                     "error": f"無法連線至 mis.twse.com.tw（非盤中時段常會關閉或維護）：{mis_error}",
-                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "timestamp": now_tw_str(),
                     "items": [],
                 }
 
@@ -464,7 +474,7 @@ def query_stocks(codes, force_mode="auto"):
         "mode": "after",
         "mode_label": f"盤後資料備援 ({data_date})",
         "notice": "目前非盤中或 MIS 伺服器無回應，已自動切換為官方盤後收盤/盤後零股資料。" if mis_error else "",
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "timestamp": now_tw_str(),
         "items": items,
     }
 
